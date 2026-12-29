@@ -40,7 +40,7 @@ COPY server/tsconfig.json ./
 RUN npx tsc -p tsconfig.json
 
 # Book companion index.
-COPY docs/book-index.md /opt/lab/book-index.md 2>/dev/null || true
+COPY docs/book-index.md /opt/lab/book-index.md
 
 RUN mkdir -p /lab /data && chown -R lab:lab /lab /data
 
