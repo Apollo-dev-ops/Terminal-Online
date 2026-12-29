@@ -55,6 +55,5 @@ ENV LAB_GID=1000
 COPY scripts/verify-tools.sh /tmp/verify-tools.sh
 RUN chmod +x /tmp/verify-tools.sh && /tmp/verify-tools.sh
 
-VOLUME ["/data", "/lab"]
 EXPOSE 8080
 CMD ["node", "dist/server.js"]
