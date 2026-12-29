@@ -311,7 +311,7 @@ type beacon struct {
 	Updated int64  `json:"updated"`
 }
 
-func startLANDiscovery(stopCh chan struct{}, beacons *map[string]*beacon, port int) {
+func startLANDiscovery(stopCh chan struct{}, beacons *map[string]*beacon, beaconMu *sync.Mutex, port int) {
 	lc := net.ListenConfig{Control: func(network, address string, c syscall.RawConn) error {
 		return c.Control(func(fd uintptr) {
 			_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
@@ -340,9 +340,11 @@ func startLANDiscovery(stopCh chan struct{}, beacons *map[string]*beacon, port i
 			continue
 		}
 		key := b.Host + ":" + strconv.Itoa(b.Port)
+		beaconMu.Lock()
 		if _, ok := (*beacons)[key]; !ok || b.Updated > (*beacons)[key].Updated {
 			(*beacons)[key] = &b
 		}
+		beaconMu.Unlock()
 	}
 }
 
@@ -442,8 +444,9 @@ func cloudRegisterGateway(c Config, host string) {
 		return
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
-	body := fmt.Sprintf(`{"key":"%s","host":"%s","port":%d}`, c.Key, host, c.ProxyPort)
-	resp, err := client.Post(c.ServerURL+"/mesh/gateways", "application/json", strings.NewReader(body))
+	payload := map[string]any{"key": c.Key, "host": host, "port": c.ProxyPort}
+	data, _ := json.Marshal(payload)
+	resp, err := client.Post(c.ServerURL+"/mesh/gateways", "application/json", strings.NewReader(string(data)))
 	if err != nil {
 		return
 	}
@@ -486,7 +489,7 @@ func runDaemon(c Config) {
 	var beaconMu sync.Mutex
 
 	stopCh := make(chan struct{})
-	go startLANDiscovery(stopCh, &beaconMap, c.UDPPort)
+	go startLANDiscovery(stopCh, &beaconMap, &beaconMu, c.UDPPort)
 
 	proxyStarted := false
 	broadcastStarted := false
@@ -612,7 +615,9 @@ func main() {
 	case "off":
 		if data, err := os.ReadFile(c.pidFile); err == nil {
 			pidStr := strings.TrimSpace(string(data))
-			_ = exec.Command("kill", "-9", pidStr).Run()
+			if _, err := strconv.Atoi(pidStr); err == nil {
+				_ = exec.Command("kill", "-9", pidStr).Run()
+			}
 			os.Remove(c.pidFile)
 		}
 		clearProxyEnv()
