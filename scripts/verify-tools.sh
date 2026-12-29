@@ -7,17 +7,16 @@ REQUIRED=(
   burpsuite nikto gobuster dirb wpscan sqlmap
   hydra john hashcat
   aircrack-ng reaver
-  metasploit-framework
+  msfconsole
   wireshark tcpdump tshark
   git curl wget jq python3
   tmux vim nano tree htop
   strace ltrace gdb radare2 binwalk foremost exiftool steghide
   openssl ssh scp rsync
-  proxychains4 tor whois dnsutils net-tools iproute2
+  proxychains4 tor whois dig ifconfig ip
   iptables traceroute mtr arp-scan enum4linux smbclient ftp telnet
-  build-essential gcc make cmake unzip zip tar gzip xz-utils 7zip
-  file strings objdump readelf ldd lsof procps psmisc
-  openssh-client ca-certificates
+  gcc make cmake unzip zip tar gzip xz 7zip
+  file strings objdump readelf ldd lsof ps fuser
 )
 
 MISSING=()

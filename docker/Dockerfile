@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Hacking + general tools the course book uses, plus common Linux tools.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    sudo git jq tmux net-tools iproute2 dnsutils whois \
+    sudo git jq tmux net-tools iproute2 dnsutils whois rsync \
     nmap masscan netcat-openbsd socat \
     burpsuite nikto gobuster dirb wpscan sqlmap \
     hydra john hashcat \
