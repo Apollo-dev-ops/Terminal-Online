@@ -3,3 +3,8 @@ dist/
 .env
 .env.*
 !.env.example
+.tools/
+lab-mesh
+mesh/lab-mesh
+*.pid
+.DS_Store

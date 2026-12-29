@@ -1,0 +1,16 @@
+[Unit]
+Description=Lab Mesh Internet Sharing Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/lab-mesh gateway
+Restart=on-failure
+RestartSec=10
+Environment=MESH_INTERVAL=30
+# Set MESH_KEY via /etc/lab-mesh.key or environment file
+# EnvironmentFile=-/etc/lab-mesh.env
+
+[Install]
+WantedBy=multi-user.target

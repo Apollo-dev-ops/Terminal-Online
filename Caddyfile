@@ -1,0 +1,3 @@
+{$DOMAIN} {
+  reverse_proxy lab:8080
+}

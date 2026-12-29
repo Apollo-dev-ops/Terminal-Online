@@ -1,0 +1,41 @@
+services:
+  lab:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: 8080
+      DATA_DIR: /data
+      WORKDIR: /lab
+      SHELL_PATH: /bin/bash
+      MAX_SESSIONS: "50"
+      LAB_UID: "1000"
+      LAB_GID: "1000"
+    volumes:
+      - lab-data:/data
+      - lab-work:/lab
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    restart: unless-stopped
+    depends_on:
+      - lab
+
+volumes:
+  lab-data:
+  lab-work:
+  caddy-data:
+  caddy-config:

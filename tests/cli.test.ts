@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 async function run(...args: string[]) {
-  const child = Bun.spawn([process.execPath, 'src/index.ts', ...args], {
+  const child = Bun.spawn([process.execPath, 'src/cli.ts', ...args], {
     cwd: new URL('..', import.meta.url).pathname,
     stdout: 'pipe',
     stderr: 'pipe',
@@ -14,32 +14,21 @@ async function run(...args: string[]) {
   return { stdout, stderr, code }
 }
 
-test('greets the world by default and accepts a name with spaces', async () => {
-  expect(await run()).toEqual({
-    stdout: 'Hello, world!\n',
-    stderr: '',
-    code: 0,
-  })
-  expect(await run('--name', 'Ada Lovelace')).toEqual({
-    stdout: 'Hello, Ada Lovelace!\n',
-    stderr: '',
-    code: 0,
-  })
-  expect((await run('-n', '  ')).stdout).toBe('Hello, world!\n')
-})
-
-test('shows help without greeting', async () => {
-  const result = await run('-h')
+test('shows help', async () => {
+  const result = await run('--help')
   expect(result.code).toBe(0)
-  expect(result.stdout).toContain('Usage: hello-world')
-  expect(result.stdout).not.toContain('Hello, world!')
+  expect(result.stdout).toContain('Usage: lab')
+  expect(result.stdout).toContain('login')
 })
 
-test('invalid options and missing values fail with a useful message', async () => {
-  for (const args of [['--unknown'], ['--name']]) {
-    const result = await run(...args)
-    expect(result.code).toBe(1)
-    expect(result.stdout).toBe('')
-    expect(result.stderr).toContain('--help')
-  }
+test('shows version', async () => {
+  const result = await run('--version')
+  expect(result.code).toBe(0)
+  expect(result.stdout.trim()).toBe('1.0.0')
+})
+
+test('unknown command fails with help hint', async () => {
+  const result = await run('frobnicate')
+  expect(result.code).toBe(1)
+  expect(result.stderr).toContain('--help')
 })
