@@ -47,22 +47,7 @@ function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-function loadJsonFile(file: string, fallback: unknown): any {
-  try {
-    if (!fs.existsSync(file)) return fallback
-    return JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch {
-    return fallback
-  }
-}
-
 function writeJson(file: string, data: unknown): void {
-  const tmp = file + '.tmp'
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2))
-  fs.renameSync(tmp, file)
-}
-
-function saveJsonFile(file: string, data: unknown): void {
   const tmp = file + '.tmp'
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2))
   fs.renameSync(tmp, file)
@@ -277,7 +262,7 @@ const httpServer = http.createServer((req: any, res: any) => {
         res.end('invalid mesh key')
         return
       }
-      const gateways = loadJsonFile(path.join(DATA_DIR, 'mesh-gateways.json'), [])
+      const gateways = readJson<any[]>(path.join(DATA_DIR, 'mesh-gateways.json'), [])
       // Remove stale entries (older than 2 min)
       const now = Date.now()
       const fresh = gateways.filter(function(g: any) { return now - (g.updated || 0) < 120000 })
@@ -291,14 +276,14 @@ const httpServer = http.createServer((req: any, res: any) => {
       } else {
         fresh.push(entry)
       }
-      saveJsonFile(path.join(DATA_DIR, 'mesh-gateways.json'), fresh)
+      writeJson(path.join(DATA_DIR, 'mesh-gateways.json'), fresh)
       res.writeHead(200)
       res.end('registered')
     })
     return
   }
   if (req.url === '/mesh/gateways' && req.method === 'GET') {
-    const gateways = loadJsonFile(path.join(DATA_DIR, 'mesh-gateways.json'), [])
+    const gateways = readJson<any[]>(path.join(DATA_DIR, 'mesh-gateways.json'), [])
     const now = Date.now()
     const fresh = gateways.filter((g: any) => now - (g.updated || 0) < 120000)
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -334,9 +319,13 @@ const httpServer = http.createServer((req: any, res: any) => {
         res.end('invalid json')
         return
       }
-      const label = (parsed && parsed.label) ? String(parsed.label) : 'student'
-      const uses = (parsed && parsed.uses) ? Number(parsed.uses) : INVITE_DEFAULT_USES
-      const days = (parsed && parsed.days === null) ? null : Number((parsed && parsed.days) || INVITE_DEFAULT_DAYS)
+      const label = (parsed && parsed.label) ? String(parsed.label).slice(0, 64) : 'student'
+      const usesRaw = (parsed && parsed.uses !== undefined) ? Number(parsed.uses) : INVITE_DEFAULT_USES
+      const uses = Number.isFinite(usesRaw) && usesRaw > 0 ? Math.floor(usesRaw) : INVITE_DEFAULT_USES
+      const days = (parsed && parsed.days === null) ? null : (() => {
+        const d = (parsed && parsed.days !== undefined) ? Number(parsed.days) : INVITE_DEFAULT_DAYS
+        return Number.isFinite(d) && d > 0 ? Math.floor(d) : INVITE_DEFAULT_DAYS
+      })()
       const code = createInvite(label, uses, days)
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ code, label, uses, days }))
