@@ -15,6 +15,7 @@ const INVITE_DEFAULT_DAYS = Number(process.env.INVITE_DEFAULT_DAYS || 30)
 const LAB_UID = Number(process.env.LAB_UID || process.getuid?.() || 0)
 const LAB_GID = Number(process.env.LAB_GID || process.getgid?.() || 0)
 const MESH_KEY = process.env.MESH_KEY || ''
+const ADMIN_KEY = process.env.ADMIN_KEY || ''
 
 fs.mkdirSync(DATA_DIR, { recursive: true })
 const INVITES_FILE = path.join(DATA_DIR, 'invites.json')
@@ -149,6 +150,23 @@ function revokeSession(tokenPrefix: string): boolean {
 }
 
 // ---------- admin cli ----------
+function createInvite(label: string, uses: number, days: number | null): string {
+  const code = generateCode()
+  const invites = loadInvites()
+  invites.push({
+    id: randomId(),
+    hash: sha256(code),
+    label,
+    maxUses: uses,
+    uses: 0,
+    expiresAt: days ? Date.now() + days * 86400000 : null,
+    revoked: false,
+    createdAt: Date.now(),
+  })
+  saveInvites(invites)
+  return code
+}
+
 function parseArgs(argv: string[]): Record<string, string | boolean> {
   const out: Record<string, string | boolean> = {}
   const pos: string[] = []
@@ -174,19 +192,7 @@ function runAdmin(argv: string[]): void {
       const label = (opts.label as string) || 'student'
       const uses = Number(opts.uses || INVITE_DEFAULT_USES)
       const days = opts.days === false ? null : Number(opts.days || INVITE_DEFAULT_DAYS)
-      const code = generateCode()
-      const invites = loadInvites()
-      invites.push({
-        id: randomId(),
-        hash: sha256(code),
-        label,
-        maxUses: uses,
-        uses: 0,
-        expiresAt: days ? Date.now() + days * 86400000 : null,
-        revoked: false,
-        createdAt: Date.now(),
-      })
-      saveInvites(invites)
+      const code = createInvite(label, uses, days)
       console.log('Invite code (shown once):', code)
       console.log('label:', label, 'uses:', uses, 'expires days:', days ?? 'never')
       return
@@ -297,6 +303,44 @@ const httpServer = http.createServer((req: any, res: any) => {
     const fresh = gateways.filter((g: any) => now - (g.updated || 0) < 120000)
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ gateways: fresh }))
+    return
+  }
+  if (req.url === '/admin/invites' && req.method === 'POST') {
+    if (!ADMIN_KEY) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    const provided = String(req.headers['x-admin-key'] || '')
+    const a = Buffer.from(provided)
+    const b = Buffer.from(ADMIN_KEY)
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.writeHead(403)
+      res.end('forbidden')
+      return
+    }
+    const ip = req.socket.remoteAddress || 'unknown'
+    if (rateLimited(ip)) {
+      res.writeHead(429)
+      res.end('too many attempts')
+      return
+    }
+    let body = ''
+    req.on('data', function(chunk: any) { body += chunk })
+    req.on('end', function() {
+      let parsed: any = {}
+      try { if (body) parsed = JSON.parse(body) } catch (e) {
+        res.writeHead(400)
+        res.end('invalid json')
+        return
+      }
+      const label = (parsed && parsed.label) ? String(parsed.label) : 'student'
+      const uses = (parsed && parsed.uses) ? Number(parsed.uses) : INVITE_DEFAULT_USES
+      const days = (parsed && parsed.days === null) ? null : Number((parsed && parsed.days) || INVITE_DEFAULT_DAYS)
+      const code = createInvite(label, uses, days)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ code, label, uses, days }))
+    })
     return
   }
   res.writeHead(404)
