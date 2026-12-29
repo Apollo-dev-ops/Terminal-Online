@@ -34,7 +34,7 @@ RUN useradd -m -u 1000 -s /bin/bash lab \
 
 WORKDIR /opt/ehl-server
 COPY server/package*.json ./
-RUN npm install --omit=dev
+RUN npm install
 COPY server/src ./src
 COPY server/tsconfig.json ./
 RUN npx tsc -p tsconfig.json
