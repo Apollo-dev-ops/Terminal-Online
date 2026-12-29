@@ -15,6 +15,7 @@ const INVITE_DEFAULT_DAYS = Number(process.env.INVITE_DEFAULT_DAYS || 30)
 const LAB_UID = Number(process.env.LAB_UID || process.getuid?.() || 0)
 const LAB_GID = Number(process.env.LAB_GID || process.getgid?.() || 0)
 const MESH_KEY = process.env.MESH_KEY || ''
+const SESSION_TTL_MS = Number(process.env.SESSION_TTL_HOURS || 24) * 3600000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''
 
 fs.mkdirSync(DATA_DIR, { recursive: true })
@@ -36,6 +37,7 @@ type Session = {
   tokenHash: string
   label: string
   createdAt: number
+  expiresAt: number
 }
 
 function readJson<T>(file: string, fallback: T): T {
@@ -115,14 +117,18 @@ function redeemInvite(code: string): { token: string; label: string } | null {
   saveInvites(invites)
   const token = randomToken()
   const sessions = loadSessions()
-  sessions.push({ tokenHash: sha256(token), label: inv.label || 'student', createdAt: Date.now() })
+  sessions.push({ tokenHash: sha256(token), label: inv.label || 'student', createdAt: Date.now(), expiresAt: Date.now() + SESSION_TTL_MS })
   saveSessions(sessions)
   return { token, label: inv.label || 'student' }
 }
 
 function findSession(token: string): Session | null {
   const hash = sha256(token)
-  return loadSessions().find((s) => s.tokenHash === hash) || null
+  const sessions = loadSessions()
+  const now = Date.now()
+  const valid = sessions.filter((s) => (s.expiresAt || s.createdAt + SESSION_TTL_MS) > now)
+  if (valid.length !== sessions.length) saveSessions(valid)
+  return valid.find((s) => s.tokenHash === hash) || null
 }
 
 function revokeSession(tokenPrefix: string): boolean {

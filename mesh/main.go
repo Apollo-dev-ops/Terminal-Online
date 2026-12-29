@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -309,9 +311,37 @@ type beacon struct {
 	Host    string `json:"host"`
 	Port    int    `json:"port"`
 	Updated int64  `json:"updated"`
+	Sig     string `json:"sig,omitempty"`
 }
 
-func startLANDiscovery(stopCh chan struct{}, beacons *map[string]*beacon, beaconMu *sync.Mutex, port int) {
+func validHostPort(host string, port int) bool {
+	if port < 1 || port > 65535 {
+		return false
+	}
+	if net.ParseIP(host) == nil {
+		// allow simple hostnames
+		if len(host) == 0 || len(host) > 253 {
+			return false
+		}
+		for _, r := range host {
+			if !( (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' ) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func beaconSig(key, host string, port int) string {
+	if key == "" {
+		return ""
+	}
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte(fmt.Sprintf("%s:%d", host, port)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func startLANDiscovery(stopCh chan struct{}, beacons *map[string]*beacon, beaconMu *sync.Mutex, port int, meshKey string) {
 	lc := net.ListenConfig{Control: func(network, address string, c syscall.RawConn) error {
 		return c.Control(func(fd uintptr) {
 			_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
@@ -339,6 +369,15 @@ func startLANDiscovery(stopCh chan struct{}, beacons *map[string]*beacon, beacon
 		if err := json.Unmarshal(buf[:n], &b); err != nil {
 			continue
 		}
+		if b.Type != "gw" {
+			continue
+		}
+		if !validHostPort(b.Host, b.Port) {
+			continue
+		}
+		if meshKey != "" && b.Sig != beaconSig(meshKey, b.Host, b.Port) {
+			continue
+		}
 		key := b.Host + ":" + strconv.Itoa(b.Port)
 		beaconMu.Lock()
 		if _, ok := (*beacons)[key]; !ok || b.Updated > (*beacons)[key].Updated {
@@ -348,7 +387,7 @@ func startLANDiscovery(stopCh chan struct{}, beacons *map[string]*beacon, beacon
 	}
 }
 
-func broadcastBeacon(localIP string, port int, udpPort int, stopCh chan struct{}) {
+func broadcastBeacon(localIP string, port int, udpPort int, stopCh chan struct{}, meshKey string) {
 	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4bcast, Port: udpPort})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "labmesh: cannot setup broadcast\n")
@@ -365,6 +404,7 @@ func broadcastBeacon(localIP string, port int, udpPort int, stopCh chan struct{}
 			Host:    localIP,
 			Port:    port,
 			Updated: time.Now().Unix(),
+			Sig:     beaconSig(meshKey, localIP, port),
 		}
 		data, _ := json.Marshal(b)
 		conn.Write(data)
@@ -379,6 +419,7 @@ func broadcastBeacon(localIP string, port int, udpPort int, stopCh chan struct{}
 				Host:    localIP,
 				Port:    port,
 				Updated: time.Now().Unix(),
+				Sig:     beaconSig(meshKey, localIP, port),
 			}
 			data, _ := json.Marshal(b)
 			conn.Write(data)
@@ -429,6 +470,9 @@ func cloudGetGateways(c Config) []beacon {
 	var beacons []beacon
 	now := time.Now().Unix()
 	for _, gw := range result.Gateways {
+		if !validHostPort(gw.Host, gw.Port) {
+			continue
+		}
 		if now-gw.Updated < 120 {
 			beacons = append(beacons, beacon{
 				Host: gw.Host,
@@ -489,7 +533,7 @@ func runDaemon(c Config) {
 	var beaconMu sync.Mutex
 
 	stopCh := make(chan struct{})
-	go startLANDiscovery(stopCh, &beaconMap, &beaconMu, c.UDPPort)
+	go startLANDiscovery(stopCh, &beaconMap, &beaconMu, c.UDPPort, c.Key)
 
 	proxyStarted := false
 	broadcastStarted := false
@@ -512,7 +556,7 @@ func runDaemon(c Config) {
 				if !broadcastStarted {
 					broadcastStarted = true
 					broadcastStop = make(chan struct{})
-					go broadcastBeacon(getLocalIP(), c.ProxyPort, c.UDPPort, broadcastStop)
+					go broadcastBeacon(getLocalIP(), c.ProxyPort, c.UDPPort, broadcastStop, c.Key)
 				}
 				setProxyEnv(hostport)
 				writeStatus(c, statusData{Mode: "gateway", Gateway: hostport, UpdatedAt: time.Now().Unix()})
