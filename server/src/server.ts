@@ -396,7 +396,7 @@ wss.on('connection', (ws: WebSocket, req) => {
         cols: 80,
         rows: 24,
         cwd: fs.existsSync(WORKDIR) ? WORKDIR : process.cwd(),
-        env: { ...process.env, TERM: 'xterm-256color' },
+        env: { ...process.env, HOME: '/home/lab', USER: 'lab', TERM: 'xterm-256color' },
         uid: LAB_UID,
         gid: LAB_GID,
       })

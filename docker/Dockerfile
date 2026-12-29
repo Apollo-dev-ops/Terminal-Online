@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN useradd -m -u 1000 -s /bin/bash lab \
     && echo 'lab ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/lab \
     && chmod 440 /etc/sudoers.d/lab \
-    && setcap cap_net_raw,cap_net_admin+ep /usr/bin/nmap 2>/dev/null || true
+    && setcap -r /usr/lib/nmap/nmap 2>/dev/null || true
 
 WORKDIR /opt/ehl-server
 COPY server/package*.json ./
