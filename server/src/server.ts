@@ -227,6 +227,10 @@ function runAdmin(argv: string[]): void {
 const rateMap = new Map<string, { count: number; reset: number }>()
 function rateLimited(ip: string): boolean {
   const now = Date.now()
+  // Drop expired entries to keep the map bounded.
+  for (const [k, v] of rateMap) {
+    if (now > v.reset) rateMap.delete(k)
+  }
   const entry = rateMap.get(ip)
   if (!entry || now > entry.reset) {
     rateMap.set(ip, { count: 1, reset: now + 300000 })
@@ -248,8 +252,10 @@ const httpServer = http.createServer((req: any, res: any) => {
   }
   if (req.url === '/mesh/gateways' && req.method === 'POST') {
     let body = ''
-    req.on('data', function(chunk: any) { body += chunk })
+    let tooBig = false
+    req.on('data', function(chunk: any) { body += chunk; if (body.length > 4096) tooBig = true })
     req.on('end', function() {
+      if (tooBig) { res.writeHead(413); res.end('too large'); return }
       let parsed: any
       try { parsed = JSON.parse(body) } catch (e) {
         res.writeHead(400)
@@ -311,8 +317,13 @@ const httpServer = http.createServer((req: any, res: any) => {
       return
     }
     let body = ''
-    req.on('data', function(chunk: any) { body += chunk })
+    let tooBig = false
+    req.on('data', function(chunk: any) {
+      body += chunk
+      if (body.length > 4096) { tooBig = true }
+    })
     req.on('end', function() {
+      if (tooBig) { res.writeHead(413); res.end('too large'); return }
       let parsed: any = {}
       try { if (body) parsed = JSON.parse(body) } catch (e) {
         res.writeHead(400)
@@ -321,10 +332,10 @@ const httpServer = http.createServer((req: any, res: any) => {
       }
       const label = (parsed && parsed.label) ? String(parsed.label).slice(0, 64) : 'student'
       const usesRaw = (parsed && parsed.uses !== undefined) ? Number(parsed.uses) : INVITE_DEFAULT_USES
-      const uses = Number.isFinite(usesRaw) && usesRaw > 0 ? Math.floor(usesRaw) : INVITE_DEFAULT_USES
+      const uses = Math.min(1000, Number.isFinite(usesRaw) && usesRaw > 0 ? Math.floor(usesRaw) : INVITE_DEFAULT_USES)
       const days = (parsed && parsed.days === null) ? null : (() => {
         const d = (parsed && parsed.days !== undefined) ? Number(parsed.days) : INVITE_DEFAULT_DAYS
-        return Number.isFinite(d) && d > 0 ? Math.floor(d) : INVITE_DEFAULT_DAYS
+        return Math.min(365, Number.isFinite(d) && d > 0 ? Math.floor(d) : INVITE_DEFAULT_DAYS)
       })()
       const code = createInvite(label, uses, days)
       res.writeHead(200, { 'content-type': 'application/json' })
@@ -336,7 +347,7 @@ const httpServer = http.createServer((req: any, res: any) => {
   res.end()
 })
 
-const wss = new WebSocketServer({ server: httpServer, path: '/ws' })
+const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 64 * 1024 })
 
 wss.on('connection', (ws: WebSocket, req) => {
   const ip = (req.socket.remoteAddress || 'unknown')
@@ -385,7 +396,7 @@ wss.on('connection', (ws: WebSocket, req) => {
         cols: 80,
         rows: 24,
         cwd: fs.existsSync(WORKDIR) ? WORKDIR : process.cwd(),
-        env: { ...process.env, HOME: '/home/lab', USER: 'lab', TERM: 'xterm-256color' },
+        env: { PATH: process.env.PATH || '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/home/lab', USER: 'lab', TERM: 'xterm-256color', LANG: process.env.LANG || 'C.UTF-8' },
         uid: LAB_UID,
         gid: LAB_GID,
       })
