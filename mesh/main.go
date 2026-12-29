@@ -487,9 +487,10 @@ func runDaemon(c Config) {
 
 	stopCh := make(chan struct{})
 	go startLANDiscovery(stopCh, &beaconMap, c.UDPPort)
-	go broadcastBeacon(getLocalIP(), c.ProxyPort, c.UDPPort, stopCh)
 
 	proxyStarted := false
+	broadcastStarted := false
+	var broadcastStop chan struct{}
 	for {
 		select {
 		case <-stopCh:
@@ -505,6 +506,11 @@ func runDaemon(c Config) {
 					proxyStarted = true
 					go startSOCKS5Proxy(fmt.Sprintf(":%d", c.ProxyPort), c.Key != "", c.Key)
 				}
+				if !broadcastStarted {
+					broadcastStarted = true
+					broadcastStop = make(chan struct{})
+					go broadcastBeacon(getLocalIP(), c.ProxyPort, c.UDPPort, broadcastStop)
+				}
 				setProxyEnv(hostport)
 				writeStatus(c, statusData{Mode: "gateway", Gateway: hostport, UpdatedAt: time.Now().Unix()})
 				cloudRegisterGateway(c, getLocalIP())
@@ -512,12 +518,19 @@ func runDaemon(c Config) {
 		} else {
 			if m == modeGateway {
 				m = modeOffline
+				if broadcastStarted {
+					close(broadcastStop)
+					broadcastStarted = false
+				}
 				clearProxyEnv()
 				writeStatus(c, statusData{Mode: "offline", LastError: "no internet"})
 			}
 			beacons := cloudGetGateways(c)
 			beaconMu.Lock()
 			for _, b := range beaconMap {
+				if b.Host == getLocalIP() && b.Port == c.ProxyPort {
+					continue
+				}
 				beacons = append(beacons, *b)
 			}
 			beaconMu.Unlock()
